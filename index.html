@@ -21,5 +21,14 @@
         </noscript>
     </div>
     <script src="app.js" defer></script>
+    <script>
+        /* تسجيل الـ service worker: بيخلي التطبيق يشتغل أوفلاين بعد أول فتح.
+           بيتسجل بس لما الصفحة تكون على http/https (مش لما الملف يتفتح من الجهاز). */
+        if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+            window.addEventListener('load', function () {
+                navigator.serviceWorker.register('sw.js').catch(function () {});
+            });
+        }
+    </script>
 </body>
 </html>
