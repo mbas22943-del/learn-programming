@@ -2072,8 +2072,20 @@ const { buildPreview, runChecks, runCodeChecks } = __mod.checks;
 const { highlight } = __mod.highlight;
 /* تعلّم البرمجة من الصفر — واجهة التطبيق (JavaScript عادي، بدون أي مكتبات) */
 
-
-
+/* ================= إعدادات التطبيق =================
+   كل اللي بيتغير من مكان واحد.
+   - supportLink: لينك الدعم المادي (فودافون كاش / إنستاباي / أي حاجة). سيبها فاضية وهتختفي خالص.
+   - contactEmail: إيميل للاقتراحات. سيبها فاضية وهيختفي.
+   - repoUrl: لينك المشروع. بيستخدم في "من نحن" وفي زرار "ابعت ملاحظاتك".
+*/
+const APP_INFO = {
+    name: 'تعلّم البرمجة من الصفر',
+    version: '2.0',
+    supportLink: '',
+    contactEmail: '',
+    repoUrl: 'https://github.com/mbas22943-del/learn-programming',
+    author: '',
+};
 
 const STORE_KEY = 'learn-programming.v1';
 
@@ -2081,14 +2093,26 @@ const pythonStarter = 'name = "محمود"\nfor i in range(1, 4):\n    print(f"{
 const jsStarter = 'const name = "محمود";\nfor (let i = 1; i <= 3; i++) {\n  console.log(`${name} ${i}`);\n}';
 const webStarter = '<h1>جرب بنفسك</h1>\n<p>غيّر الكود وشوف النتيجة على طول.</p>\n\n<style>\n  h1 {\n    color: #1a73e8;\n  }\n</style>';
 
-const prefersDark = typeof window !== 'undefined' && window.matchMedia
-    ? window.matchMedia('(prefers-color-scheme: dark)').matches
-    : false;
+const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
 const totalLessons = tracks.reduce((sum, track) => sum + track.lessons.length, 0);
 
-let progress = { done: [], quiz: {}, code: {}, theme: prefersDark ? 'dark' : 'light' };
-let view = { k: 'home' };
+const lessonIndex = [];
+tracks.forEach((track, trackIndex) => {
+    track.lessons.forEach((lesson, index) => {
+        lessonIndex.push({ lesson, track, trackIndex, index });
+    });
+});
+
+function findLesson(id) {
+    return lessonIndex.find((item) => item.lesson.id === id) || null;
+}
+
+function findTrack(id) {
+    return tracks.find((track) => track.id === id) || null;
+}
+
+let progress = { done: [], quiz: {}, code: {}, theme: 'system', name: '', onboarded: false };
 
 /* ---------------- storage ---------------- */
 
@@ -2101,7 +2125,9 @@ function load() {
             done: Array.isArray(saved.done) ? saved.done : [],
             quiz: saved.quiz && typeof saved.quiz === 'object' ? saved.quiz : {},
             code: saved.code && typeof saved.code === 'object' ? saved.code : {},
-            theme: saved.theme === 'dark' || saved.theme === 'light' ? saved.theme : progress.theme,
+            theme: saved.theme === 'dark' || saved.theme === 'light' || saved.theme === 'system' ? saved.theme : 'system',
+            name: typeof saved.name === 'string' ? saved.name : '',
+            onboarded: saved.onboarded === true,
         };
     } catch (error) {
         /* التخزين مش متاح: التطبيق بيكمل في الذاكرة */
@@ -2117,7 +2143,7 @@ function save() {
         } catch (error) {
             /* التخزين مش متاح */
         }
-    }, 250);
+    }, 200);
 }
 
 function isDone(id) {
@@ -2129,6 +2155,31 @@ function markDone(id) {
     progress.done.push(id);
     save();
     return true;
+}
+
+function doneLessons() {
+    return progress.done.filter((id) => !id.includes(':')).length;
+}
+
+/* ---------------- theme ---------------- */
+
+function isDark() {
+    return progress.theme === 'dark' || (progress.theme === 'system' && Boolean(mq && mq.matches));
+}
+
+function applyTheme() {
+    const dark = isDark();
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#141213' : '#4d3533');
+}
+
+if (mq) {
+    const onChange = () => {
+        if (progress.theme === 'system') applyTheme();
+    };
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else if (mq.addListener) mq.addListener(onChange);
 }
 
 /* ---------------- tiny DOM helper ---------------- */
@@ -2153,6 +2204,56 @@ function el(tag, attrs = {}, ...kids) {
 
 function section(label, heading, ...kids) {
     return el('section', {}, el('p', { class: 'label', text: label }), el('h2', { class: 'heading', text: heading }), ...kids);
+}
+
+function progressBar(done, total) {
+    const percent = total === 0 ? 0 : Math.round((done / total) * 100);
+    return el(
+        'div',
+        { class: 'progress' },
+        el('div', { class: 'progress-track' }, el('div', { class: 'progress-fill', style: { width: percent + '%' } })),
+        el('span', { class: 'progress-text', text: done + ' من ' + total }),
+    );
+}
+
+/* ---------------- toast ---------------- */
+
+let toastTimer = null;
+function toast(message) {
+    let node = document.querySelector('.toast');
+    if (!node) {
+        node = el('div', { class: 'toast', role: 'status' });
+        document.body.append(node);
+    }
+    node.textContent = message;
+    node.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => node.classList.remove('show'), 2600);
+}
+
+/* ---------------- share ---------------- */
+
+function appUrl() {
+    return location.origin + location.pathname;
+}
+
+async function shareApp() {
+    const url = appUrl();
+    const data = { title: APP_INFO.name, text: 'دروس عربية مجانية لتعلم البرمجة من الصفر.', url };
+    if (navigator.share) {
+        try {
+            await navigator.share(data);
+            return;
+        } catch (error) {
+            if (error && error.name === 'AbortError') return;
+        }
+    }
+    try {
+        await navigator.clipboard.writeText(url);
+        toast('اتنسخ لينك التطبيق');
+    } catch (error) {
+        toast(url);
+    }
 }
 
 /* ---------------- editor ---------------- */
@@ -2367,29 +2468,23 @@ function buildTask({ task, lesson, label, heading, title, storeKey, onVerified }
     return { node, run };
 }
 
-/* ---------------- lesson view ---------------- */
+/* ---------------- lesson screen ---------------- */
 
-function renderLesson(trackIndex, lessonIndex) {
-    const track = tracks[trackIndex];
-    const lesson = track.lessons[lessonIndex];
+function renderLesson(lessonId) {
+    const meta = findLesson(lessonId);
+    if (!meta) {
+        renderMissing();
+        return;
+    }
+    const { lesson, track, trackIndex, index } = meta;
     const lang = lesson.kind === 'web' ? 'html' : lesson.kind;
     const isWeb = lesson.kind === 'web';
     const runner = lesson.kind === 'js' ? 'js' : 'py';
 
-    const app = document.getElementById('app');
-    app.replaceChildren();
-
     const card = el('div', { class: 'card' });
-    app.append(card);
+    screen.append(card);
 
-    card.append(
-        el(
-            'div',
-            { class: 'topbar' },
-            el('button', { class: 'btn ghost small', type: 'button', onclick: () => go({ k: 'home' }), text: 'رجوع للدروس' }),
-            el('span', { class: 'muted', text: track.title + ': الدرس ' + (lessonIndex + 1) + ' من ' + track.lessons.length }),
-        ),
-    );
+    card.append(el('p', { class: 'crumb', text: track.title + ' • الدرس ' + (index + 1) + ' من ' + track.lessons.length }));
 
     /* الشرح */
     const tryEditor = makeEditor({ value: lesson.starter, lang, label: 'جرّب تعدّل الكود', rows: isWeb ? 8 : 6 });
@@ -2527,155 +2622,216 @@ function renderLesson(trackIndex, lessonIndex) {
         card.append(challenge.node);
     }
 
-    /* التنقل */
+    /* التنقل بين الدروس */
+    const prev = index > 0 ? track.lessons[index - 1] : null;
+    const next = index < track.lessons.length - 1 ? track.lessons[index + 1] : null;
     card.append(
         el(
             'div',
             { class: 'actions' },
-            lessonIndex > 0 ? el('button', { class: 'btn small', type: 'button', onclick: () => go({ k: 'lesson', t: trackIndex, i: lessonIndex - 1 }), text: 'الدرس السابق' }) : null,
-            lessonIndex < track.lessons.length - 1
-                ? el('button', { class: 'btn primary small', type: 'button', onclick: () => go({ k: 'lesson', t: trackIndex, i: lessonIndex + 1 }), text: 'الدرس اللي بعده' })
-                : el('button', { class: 'btn primary small', type: 'button', onclick: () => go({ k: 'home' }), text: 'رجوع لقائمة الدروس' }),
+            prev ? el('button', { class: 'btn small', type: 'button', onclick: () => go('lesson/' + prev.id), text: 'الدرس السابق' }) : null,
+            next
+                ? el('button', { class: 'btn primary small', type: 'button', onclick: () => go('lesson/' + next.id), text: 'الدرس اللي بعده' })
+                : el('button', { class: 'btn primary small', type: 'button', onclick: () => go('track/' + track.id), text: 'خلصت المسار' }),
         ),
     );
 
     refreshStatus();
 }
 
+/* ---------------- welcome ---------------- */
+
+function renderWelcome() {
+    const card = el('div', { class: 'card welcome' });
+    screen.append(card);
+
+    const input = el('input', {
+        class: 'field-input',
+        type: 'text',
+        id: 'name-input',
+        placeholder: 'اسمك (اختياري)',
+        maxlength: '30',
+        dir: 'auto',
+        autocomplete: 'off',
+        value: progress.name || '',
+    });
+
+    /* شاشة الدخول: ترحيب أول مرة، من غير أي حساب ولا سيرفر.
+       لو حبيت بعدين تسجيل حساب حقيقي، ده المكان الوحيد اللي بيتغير —
+       باقي التطبيق بيقرا الاسم والتقدم من progress ومش بيفترض وجود حساب. */
+    const start = () => {
+        progress.name = input.value.trim().slice(0, 30);
+        progress.onboarded = true;
+        save();
+        go('home', { replace: true });
+    };
+
+    input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            start();
+        }
+    });
+
+    card.append(
+        el('div', { class: 'logo', dir: 'ltr', text: '>_' }),
+        el('h1', { class: 'welcome-title', text: APP_INFO.name }),
+        el('p', { class: 'welcome-pitch', text: 'دروس قصيرة بالعربي، والكود بالإنجليزي. تتعلم بإيدك: تكتب كود، تشوف النتيجة على طول، وتتصحح.' }),
+        el(
+            'ul',
+            { class: 'welcome-points' },
+            el('li', { text: '23 درس في 3 مسارات: مواقع، بايثون، جافا سكريبت' }),
+            el('li', { text: 'محرر شغال جوه التطبيق — بايثون وجافا سكريبت بيتنفذوا فعلاً' }),
+            el('li', { text: 'تقدمك محفوظ على جهازك، وشغال أوفلاين' }),
+        ),
+        el('label', { class: 'field' }, el('span', { class: 'field-label', text: 'تحب نناديك إيه؟' }), input),
+        el('div', { class: 'actions' }, el('button', { class: 'btn primary', type: 'button', onclick: start, text: 'يلا نبدأ' })),
+        el('p', { class: 'muted small', text: 'مفيش حساب ولا إيميل. كل حاجة على الجهاز ده.' }),
+    );
+}
+
 /* ---------------- home ---------------- */
 
 function renderHome() {
-    const app = document.getElementById('app');
-    app.replaceChildren();
     const card = el('div', { class: 'card' });
-    app.append(card);
+    screen.append(card);
 
-    const finished = progress.done.filter((id) => !id.includes(':')).length;
-    let firstTrack = 0;
-    let firstLesson = 0;
-    for (let t = 0; t < tracks.length; t++) {
-        const i = tracks[t].lessons.findIndex((lesson) => !isDone(lesson.id));
-        if (i >= 0) {
-            firstTrack = t;
-            firstLesson = i;
-            break;
-        }
-    }
+    const finished = doneLessons();
+    const first = lessonIndex.find((item) => !isDone(item.lesson.id)) || null;
+    const nextTitle = first ? first.lesson.title : 'خلصت كل الدروس';
 
     card.append(
         el(
             'div',
-            { class: 'topbar' },
-            el('h1', { class: 'title', text: 'تعلّم البرمجة من الصفر' }),
-            el('button', {
-                class: 'btn ghost small',
-                type: 'button',
-                onclick: () => {
-                    progress.theme = progress.theme === 'dark' ? 'light' : 'dark';
-                    applyTheme();
-                    save();
-                    render();
-                },
-                text: progress.theme === 'dark' ? 'وضع نهاري' : 'وضع ليلي',
-            }),
-        ),
-        el('div', {}, el('p', { class: 'fact', text: 'ثلاث مسارات: مواقع، بايثون، جافا سكريبت' }), el('p', { class: 'intro', text: 'دروس قصيرة بالعربي، والكود بالإنجليزي. محرر تجرب فيه بنفسك، معاينة بتتغير مع كل حرف، وبايثون وجافا سكريبت بيتنفذوا فعلاً. بعد كل درس أسئلة نظرية ومهمة عملية وتحدي.' })),
-    );
-
-    card.append(
-        section(
-            'من الأول',
-            'هتبدأ إزاي',
-            el('p', { text: 'كل درس فيه شرح قصير بالعربي، كود بالإنجليزي، ومحرر تجرب فيه بنفسك. بعد الشرح سؤالين نظريين ومهمة عملية بتتحقق منها على طول، وفي الآخر تحدي أصعب شوية.' }),
-            el('p', { text: 'الدرس بيتقفل لما تجاوب على السؤالين وتعدّي المهمة. التقدم: ' + finished + ' من ' + totalLessons + '.' }),
-            finished > 0
-                ? el('div', { class: 'actions' }, el('button', { class: 'btn primary small', type: 'button', onclick: () => go({ k: 'lesson', t: firstTrack, i: firstLesson }), text: 'كمّل من حيث ما وقفت' }))
-                : null,
-        ),
-    );
-
-    tracks.forEach((track, index) => {
-        const done = track.lessons.filter((lesson) => isDone(lesson.id)).length;
-        const total = track.lessons.length;
-        const percent = total === 0 ? 0 : Math.round((done / total) * 100);
-        const nextIndex = track.lessons.findIndex((lesson) => !isDone(lesson.id));
-
-        const items = track.lessons.map((lesson, lessonIndex) => {
-            const finishedLesson = isDone(lesson.id);
-            const isNext = lessonIndex === nextIndex;
-            return el(
-                'li',
-                {},
-                el(
-                    'button',
-                    { class: 'lesson', type: 'button', onclick: () => go({ k: 'lesson', t: index, i: lessonIndex }) },
-                    el('span', { class: 'num', text: String(lessonIndex + 1) }),
-                    el('span', { class: 'lesson-text' }, el('span', { class: 'lesson-title', text: lesson.title }), el('span', { class: 'lesson-sub', text: lesson.short })),
-                    el('span', { class: 'badge' + (finishedLesson ? ' done' : isNext ? ' next' : ''), text: finishedLesson ? 'خلصت' : isNext ? 'التالي' : 'ابدأ' }),
-                ),
-            );
-        });
-
-        card.append(
-            section(
-                'المسار ' + (index + 1),
-                track.title,
-                el('p', { text: track.blurb }),
-                el(
-                    'div',
-                    { class: 'progress' },
-                    el('div', { class: 'progress-track' }, el('div', { class: 'progress-fill', style: { width: percent + '%' } })),
-                    el('span', { class: 'progress-text', text: done + ' من ' + total }),
-                ),
-                nextIndex >= 0
-                    ? el('div', { class: 'actions' }, el('button', { class: 'btn primary small', type: 'button', onclick: () => go({ k: 'lesson', t: index, i: nextIndex }), text: done === 0 ? 'ابدأ من الدرس الأول' : 'كمّل من حيث ما وقفت' }))
-                    : el('div', { class: 'callout' }, el('span', { class: 'callout-title', text: 'خلصت المسار كله' }), 'عدّيت كل دروس ' + track.title + '. تقدر ترجع لأي درس أو تجرب التحديات تاني.'),
-                el('ul', { class: 'lessons' }, items),
-            ),
-        );
-    });
-
-    card.append(
-        section(
-            'عايز تجرب بنفسك؟',
-            'الملعب',
-            el('p', { text: 'محرر فاضي تكتب فيه HTML أو CSS أو بايثون أو جافا سكريبت وتشوف النتيجة على طول، من غير دروس ولا أسئلة.' }),
-            el('div', { class: 'actions' }, el('button', { class: 'btn primary small', type: 'button', onclick: () => go({ k: 'play' }), text: 'افتح الملعب' })),
+            { class: 'hero' },
+            el('p', { class: 'label', text: progress.name ? 'أهلاً يا ' + progress.name : 'أهلاً بيك' }),
+            el('h1', { class: 'title', text: finished === 0 ? 'نبدأ من الأول؟' : 'كمّل من حيث ما وقفت' }),
+            el('p', { class: 'fact', text: finished === 0 ? 'أول درس بياخد ٥ دقايق. متستعجلش.' : nextTitle }),
         ),
     );
 
     card.append(
         el(
-            'footer',
-            {},
-            el('p', { text: 'المعاينة والكود بيتنفذوا جوه الصفحة دي، وتقدمك بيتسجل على الجهاز ده لوحده.' }),
-            el('button', {
-                class: 'btn ghost small',
-                type: 'button',
-                text: 'تصفير التقدم',
-                onclick: (event) => {
-                    const button = event.currentTarget;
-                    if (button.dataset.confirm !== '1') {
-                        button.dataset.confirm = '1';
-                        button.textContent = 'متأكد؟ دوس تاني';
-                        return;
-                    }
-                    progress = { done: [], quiz: {}, code: {}, theme: progress.theme };
-                    save();
-                    render();
-                },
-            }),
+            'div',
+            { class: 'panel' },
+            progressBar(finished, totalLessons),
+            el(
+                'div',
+                { class: 'actions' },
+                first
+                    ? el('button', { class: 'btn primary', type: 'button', onclick: () => go('lesson/' + first.lesson.id), text: finished === 0 ? 'ابدأ أول درس' : 'كمّل الدرس' })
+                    : el('button', { class: 'btn primary', type: 'button', onclick: () => go('lessons'), text: 'شوف كل الدروس' }),
+            ),
         ),
+    );
+
+    const trackCards = tracks.map((track, index) => {
+        const done = track.lessons.filter((lesson) => isDone(lesson.id)).length;
+        const total = track.lessons.length;
+        const nextLesson = track.lessons.find((lesson) => !isDone(lesson.id));
+        const percent = total === 0 ? 0 : Math.round((done / total) * 100);
+        return el(
+            'button',
+            { class: 'track-card', type: 'button', onclick: () => go('track/' + track.id) },
+            el('span', { class: 'track-top' }, el('span', { class: 'track-name', text: track.title }), el('span', { class: 'track-count', text: done + '/' + total })),
+            el('span', { class: 'track-blurb', text: track.blurb }),
+            el('span', { class: 'track-bar' }, el('span', { class: 'track-bar-fill', style: { width: percent + '%' } })),
+            el('span', { class: 'track-next', text: nextLesson ? 'التالي: ' + nextLesson.title : 'خلصت المسار' }),
+        );
+    });
+
+    card.append(section('المسارات', 'اختار مسارك', el('div', { class: 'tracks' }, trackCards)));
+
+    card.append(
+        section(
+            'على السريع',
+            'عايز تجرب؟',
+            el(
+                'div',
+                { class: 'quick' },
+                el('button', { class: 'quick-btn', type: 'button', onclick: () => go('editor') }, el('span', { class: 'quick-title', text: 'المحرر الحر' }), el('span', { class: 'quick-sub', text: 'اكتب أي كود وشوف النتيجة' })),
+                el('button', { class: 'quick-btn', type: 'button', onclick: () => go('lessons') }, el('span', { class: 'quick-title', text: 'كل الدروس' }), el('span', { class: 'quick-sub', text: '23 درس مرتبين بالمسارات' })),
+            ),
+        ),
+    );
+}
+
+/* ---------------- lessons catalog ---------------- */
+
+function lessonRow(meta) {
+    const { lesson, index } = meta;
+    const finishedLesson = isDone(lesson.id);
+    const isNext = !finishedLesson && lessonIndex.filter((item) => !isDone(item.lesson.id))[0] === meta;
+    return el(
+        'li',
+        {},
+        el(
+            'button',
+            { class: 'lesson', type: 'button', onclick: () => go('lesson/' + lesson.id) },
+            el('span', { class: 'num', text: String(index + 1) }),
+            el('span', { class: 'lesson-text' }, el('span', { class: 'lesson-title', text: lesson.title }), el('span', { class: 'lesson-sub', text: lesson.short })),
+            el('span', { class: 'badge' + (finishedLesson ? ' done' : isNext ? ' next' : ''), text: finishedLesson ? 'خلصت' : isNext ? 'التالي' : 'ابدأ' }),
+        ),
+    );
+}
+
+function renderLessons() {
+    const card = el('div', { class: 'card' });
+    screen.append(card);
+
+    card.append(
+        el('div', { class: 'hero' }, el('p', { class: 'label', text: 'المنهج' }), el('h1', { class: 'title', text: 'كل الدروس' }), el('p', { class: 'fact', text: '23 درس. الترتيب مقصود: مواقع الأول، وبعدها بايثون، وبعدها جافا سكريبت.' })),
+        progressBar(doneLessons(), totalLessons),
+    );
+
+    tracks.forEach((track, index) => {
+        const items = lessonIndex.filter((meta) => meta.track.id === track.id).map(lessonRow);
+        const done = track.lessons.filter((lesson) => isDone(lesson.id)).length;
+        card.append(
+            section(
+                'المسار ' + (index + 1) + ' • ' + done + ' من ' + track.lessons.length,
+                track.title,
+                el('p', { text: track.blurb }),
+                el('div', { class: 'actions' }, el('button', { class: 'btn small', type: 'button', onclick: () => go('track/' + track.id), text: 'افتح المسار' })),
+                el('ul', { class: 'lessons' }, items),
+            ),
+        );
+    });
+}
+
+/* ---------------- track screen ---------------- */
+
+function renderTrack(trackId) {
+    const track = findTrack(trackId);
+    if (!track) {
+        renderMissing();
+        return;
+    }
+    const card = el('div', { class: 'card' });
+    screen.append(card);
+
+    const done = track.lessons.filter((lesson) => isDone(lesson.id)).length;
+    const nextLesson = track.lessons.find((lesson) => !isDone(lesson.id));
+
+    card.append(
+        el('div', { class: 'hero' }, el('p', { class: 'label', text: 'المسار' }), el('h1', { class: 'title', text: track.title }), el('p', { class: 'fact', text: track.blurb })),
+        progressBar(done, track.lessons.length),
+        el(
+            'div',
+            { class: 'actions' },
+            nextLesson
+                ? el('button', { class: 'btn primary', type: 'button', onclick: () => go('lesson/' + nextLesson.id), text: done === 0 ? 'ابدأ من الأول' : 'كمّل من حيث ما وقفت' })
+                : el('button', { class: 'btn primary', type: 'button', onclick: () => go('lessons'), text: 'شوف المسار اللي بعده' }),
+        ),
+        el('ul', { class: 'lessons' }, lessonIndex.filter((meta) => meta.track.id === track.id).map(lessonRow)),
     );
 }
 
 /* ---------------- playground ---------------- */
 
-function renderPlayground() {
-    const app = document.getElementById('app');
-    app.replaceChildren();
+function renderEditorScreen() {
     const card = el('div', { class: 'card' });
-    app.append(card);
+    screen.append(card);
 
     const modes = [
         { id: 'html', label: 'HTML و CSS', starter: webStarter },
@@ -2686,12 +2842,7 @@ function renderPlayground() {
     const saved = progress.code['playground'] || {};
 
     card.append(
-        el(
-            'div',
-            { class: 'topbar' },
-            el('button', { class: 'btn ghost small', type: 'button', onclick: () => go({ k: 'home' }), text: 'رجوع للدروس' }),
-            el('span', { class: 'muted', text: 'الملعب' }),
-        ),
+        el('div', { class: 'hero' }, el('p', { class: 'label', text: 'محرر حر' }), el('h1', { class: 'title', text: 'اكتب واتفرج' }), el('p', { class: 'fact', text: 'من غير دروس ولا أسئلة. الكود بيتحفظ لوحده.' })),
     );
 
     const body = el('div');
@@ -2755,30 +2906,348 @@ function renderPlayground() {
         body.replaceChildren(editor.node, ...(preview ? [preview.node] : []), actions, ...(output ? [output.node] : []));
     };
 
-    card.append(section('اكتب واتفرج', 'محرر حر', el('div', { class: 'actions' }, modeButtons), body));
+    card.append(el('div', { class: 'actions' }, modeButtons), body);
     draw();
 }
 
-/* ---------------- router ---------------- */
+/* ---------------- more ---------------- */
 
-function applyTheme() {
-    document.documentElement.setAttribute('data-theme', progress.theme === 'dark' ? 'dark' : 'light');
+function moreRow({ label, sub, onClick, href, action }) {
+    const inner = [
+        el('span', { class: 'row-text' }, el('span', { class: 'row-title', text: label }), sub ? el('span', { class: 'row-sub', text: sub }) : null),
+        el('span', { class: 'row-arrow', dir: 'ltr', text: '‹' }),
+    ];
+    if (href) return el('a', { class: 'row', href, target: '_blank', rel: 'noopener' }, inner);
+    return el('button', { class: 'row', type: 'button', onclick: onClick }, inner);
+}
+
+function renderMore() {
+    const card = el('div', { class: 'card' });
+    screen.append(card);
+
+    card.append(
+        el('div', { class: 'hero' }, el('p', { class: 'label', text: 'المزيد' }), el('h1', { class: 'title', text: 'كل حاجة في مكانها' })),
+        el(
+            'div',
+            { class: 'rows' },
+            moreRow({ label: 'الإعدادات', sub: 'الوضع الليلي، اسمك، تصفير التقدم', onClick: () => go('settings') }),
+            moreRow({ label: 'من نحن', sub: 'التطبيق ده إيه، وبيشتغل إزاي', onClick: () => go('about') }),
+            moreRow({ label: 'ادعمنا', sub: 'طرق بسيطة تساعد بيها', onClick: () => go('support') }),
+            moreRow({ label: 'شارك التطبيق', sub: 'ابعت اللينك لصاحبك', onClick: shareApp }),
+            APP_INFO.repoUrl ? moreRow({ label: 'الكود على GitHub', sub: 'المشروع مفتوح', href: APP_INFO.repoUrl }) : null,
+        ),
+        el('p', { class: 'muted small', text: 'النسخة ' + APP_INFO.version }),
+    );
+}
+
+/* ---------------- about ---------------- */
+
+function renderAbout() {
+    const card = el('div', { class: 'card' });
+    screen.append(card);
+
+    card.append(
+        el('div', { class: 'hero' }, el('p', { class: 'label', text: 'من نحن' }), el('h1', { class: 'title', text: APP_INFO.name })),
+        el(
+            'div',
+            { class: 'prose' },
+            el('p', { text: 'تطبيق عربي لتعليم البرمجة من الصفر. الفكرة بسيطة: بدل ما تتفرج على فيديو ساعة، تقرا شرح قصير، وتكتب كود بإيدك، وتتصحح على طول.' }),
+            el('p', { text: 'الترتيب مقصود: تبدأ بمواقع الويب (HTML و CSS) لأن نتيجتها بتبان على الشاشة فوراً، وبعدها بايثون لأنها أسهل لغة للحقيقة، وبعدها جافا سكريبت عشان تكمّل على اللي بنيته في المواقع.' }),
+            el('p', { text: 'التطبيق مجاني، مفيش إعلانات، مفيش اشتراك، ومفيش حسابات. مفيش أي بيانات بتطلع من جهازك: تقدمك وكودك متسجلين في المتصفح بس.' }),
+            el('h2', { class: 'heading', text: 'اتبنى إزاي' }),
+            el('p', { text: 'HTML و CSS و JavaScript عادي، من غير أي مكتبات ولا خطوات بناء. بايثون نفسها شغالة جوه المتصفح بمفسّر صغير مكتوب من الصفر، وجافا سكريبت بتتنفذ في sandbox معزول.' }),
+            el('h2', { class: 'heading', text: 'اللي جواه' }),
+            el(
+                'ul',
+                { class: 'bullets' },
+                el('li', { text: '23 درس في 3 مسارات، وفي آخر كل مسار مشروع كامل' }),
+                el('li', { text: 'سؤالين نظريين بعد كل درس، بمهمة عملية بتتصحح على الكود نفسه' }),
+                el('li', { text: 'تحدي إضافي في كل درس' }),
+                el('li', { text: 'وضع ليلي، ومحرر حر للتجربة' }),
+            ),
+            APP_INFO.author ? el('p', { text: 'اتعمل على إيد ' + APP_INFO.author + '.' }) : null,
+            APP_INFO.repoUrl ? el('p', {}, 'الكود مفتوح على GitHub: ', el('a', { class: 'link', href: APP_INFO.repoUrl, target: '_blank', rel: 'noopener', text: APP_INFO.repoUrl.replace('https://github.com/', '') })) : null,
+            el('p', { class: 'muted small', text: 'النسخة ' + APP_INFO.version }),
+        ),
+    );
+}
+
+/* ---------------- support ---------------- */
+
+function renderSupport() {
+    const card = el('div', { class: 'card' });
+    screen.append(card);
+
+    card.append(
+        el('div', { class: 'hero' }, el('p', { class: 'label', text: 'ادعمنا' }), el('h1', { class: 'title', text: 'التطبيق مجاني، وهيفضل مجاني' })),
+        el('p', { text: 'مفيش إعلانات ولا اشتراك ولا بيانات بتتباع. لو التطبيق فادك، دي أسهل تلات حاجات تقدر تعملها.' }),
+        el(
+            'div',
+            { class: 'support-list' },
+            el(
+                'div',
+                { class: 'support-item' },
+                el('span', { class: 'support-num', text: '1' }),
+                el('div', {}, el('p', { class: 'support-title', text: 'شاركه مع حد' }), el('p', { class: 'muted small', text: 'أقوى دعم: صاحبك يبدأ يتعلم بسببه.' })),
+                el('button', { class: 'btn small', type: 'button', onclick: shareApp, text: 'شارك' }),
+            ),
+            el(
+                'div',
+                { class: 'support-item' },
+                el('span', { class: 'support-num', text: '2' }),
+                el('div', {}, el('p', { class: 'support-title', text: 'ابعت ملاحظاتك' }), el('p', { class: 'muted small', text: 'حاجة ناقصة، درس مش واضح، أو فكرة أحسن — كل ده بيفرق.' })),
+                APP_INFO.contactEmail
+                    ? el('a', { class: 'btn small', href: 'mailto:' + APP_INFO.contactEmail, text: 'ابعت إيميل' })
+                    : APP_INFO.repoUrl
+                    ? el('a', { class: 'btn small', href: APP_INFO.repoUrl + '/issues/new', target: '_blank', rel: 'noopener', text: 'اكتب ملاحظة' })
+                    : null,
+            ),
+            APP_INFO.supportLink
+                ? el(
+                      'div',
+                      { class: 'support-item' },
+                      el('span', { class: 'support-num', text: '3' }),
+                      el('div', {}, el('p', { class: 'support-title', text: 'دعم مادي' }), el('p', { class: 'muted small', text: 'اختياري خالص، ولو مش قادر متقلقش.' })),
+                      el('a', { class: 'btn small primary', href: APP_INFO.supportLink, target: '_blank', rel: 'noopener', text: 'ادعم' }),
+                  )
+                : null,
+        ),
+        el('p', { class: 'muted small', text: 'ولو مش قادر تدعم بأي حاجة، متقلقش — استخدم التطبيق وخلّص دروسك، ده يكفّي.' }),
+    );
+}
+
+/* ---------------- settings ---------------- */
+
+function renderSettings() {
+    const card = el('div', { class: 'card' });
+    screen.append(card);
+
+    const themeButtons = [
+        { id: 'system', label: 'تلقائي' },
+        { id: 'light', label: 'نهاري' },
+        { id: 'dark', label: 'ليلي' },
+    ].map((item) =>
+        el('button', {
+            class: 'seg-btn',
+            type: 'button',
+            text: item.label,
+            'aria-pressed': String(progress.theme === item.id),
+            onclick: () => {
+                progress.theme = item.id;
+                save();
+                applyTheme();
+                themeButtons.forEach((button, index) => {
+                    const ids = ['system', 'light', 'dark'];
+                    button.setAttribute('aria-pressed', String(progress.theme === ids[index]));
+                });
+            },
+        }),
+    );
+
+    const nameInput = el('input', { class: 'field-input', type: 'text', maxlength: '30', dir: 'auto', value: progress.name || '', placeholder: 'اسمك', autocomplete: 'off' });
+    const saveName = () => {
+        progress.name = nameInput.value.trim().slice(0, 30);
+        save();
+        toast('اتحفظ');
+    };
+
+    const resetButton = el('button', {
+        class: 'btn small danger',
+        type: 'button',
+        text: 'تصفير التقدم',
+        onclick: () => {
+            if (resetButton.dataset.confirm !== '1') {
+                resetButton.dataset.confirm = '1';
+                resetButton.textContent = 'متأكد؟ دوس تاني';
+                return;
+            }
+            const theme = progress.theme;
+            const name = progress.name;
+            progress = { done: [], quiz: {}, code: {}, theme, name, onboarded: true };
+            save();
+            toast('اتصفّر التقدم');
+            render();
+        },
+    });
+
+    card.append(
+        el('div', { class: 'hero' }, el('p', { class: 'label', text: 'الإعدادات' }), el('h1', { class: 'title', text: 'ظبّط التطبيق على مزاجك' })),
+        el(
+            'div',
+            { class: 'setting' },
+            el('p', { class: 'setting-title', text: 'الوضع' }),
+            el('p', { class: 'muted small', text: 'تلقائي يعني بيمشي على إعداد تليفونك.' }),
+            el('div', { class: 'seg' }, themeButtons),
+        ),
+        el(
+            'div',
+            { class: 'setting' },
+            el('p', { class: 'setting-title', text: 'اسمك' }),
+            el('div', { class: 'field-row' }, nameInput, el('button', { class: 'btn small', type: 'button', onclick: saveName, text: 'حفظ' })),
+        ),
+        el(
+            'div',
+            { class: 'setting' },
+            el('p', { class: 'setting-title', text: 'التقدم' }),
+            el('p', { class: 'muted small', text: 'خلصت ' + doneLessons() + ' من ' + totalLessons + ' درس. التصفير بيمسح الدروس وإجاباتك والكود المحفوظ، ومش بيرجّعهم تاني.' }),
+            resetButton,
+        ),
+        el(
+            'div',
+            { class: 'setting' },
+            el('p', { class: 'setting-title', text: 'عن التطبيق' }),
+            el('p', { class: 'muted small', text: APP_INFO.name + ' • النسخة ' + APP_INFO.version }),
+            el('div', { class: 'actions' }, el('button', { class: 'btn small', type: 'button', onclick: () => go('about'), text: 'من نحن' }), el('button', { class: 'btn small', type: 'button', onclick: () => go('support'), text: 'ادعمنا' })),
+        ),
+    );
+}
+
+/* ---------------- missing ---------------- */
+
+function renderMissing() {
+    const card = el('div', { class: 'card' });
+    screen.append(card);
+    card.append(
+        el('div', { class: 'hero' }, el('h1', { class: 'title', text: 'الصفحة مش موجودة' })),
+        el('p', { text: 'يمكن اللينك قديم أو الدرس اتغيّر.' }),
+        el('div', { class: 'actions' }, el('button', { class: 'btn primary', type: 'button', onclick: () => go('home'), text: 'الرئيسية' })),
+    );
+}
+
+/* ---------------- shell + router ---------------- */
+
+const shell = el('div', { class: 'app-shell' });
+const barTitle = el('span', { class: 'bar-title' });
+let backAction = () => history.back();
+const barBack = el('button', { class: 'bar-btn', type: 'button', 'aria-label': 'رجوع', text: '›', onclick: () => backAction() });
+const barTheme = el('button', {
+    class: 'bar-btn',
+    type: 'button',
+    'aria-label': 'تغيير الوضع',
+    onclick: () => {
+        progress.theme = isDark() ? 'light' : 'dark';
+        save();
+        applyTheme();
+        barTheme.textContent = isDark() ? 'نهاري' : 'ليلي';
+        if (route.k === 'settings') render();
+    },
+    text: 'ليلي',
+});
+const appBar = el('header', { class: 'app-bar' }, barBack, barTitle, barTheme);
+const screen = el('main', { class: 'app', id: 'screen' });
+
+const TABS = [
+    { id: 'home', label: 'الرئيسية', group: 'home' },
+    { id: 'lessons', label: 'الدروس', group: 'lessons' },
+    { id: 'editor', label: 'المحرر', group: 'editor' },
+    { id: 'more', label: 'المزيد', group: 'more' },
+];
+
+const tabButtons = TABS.map((tab) =>
+    el('button', { class: 'tab', type: 'button', 'data-tab': tab.id, onclick: () => go(tab.id) }, el('span', { class: 'tab-label', text: tab.label })),
+);
+const tabbar = el('nav', { class: 'tabbar', 'aria-label': 'التنقل' }, tabButtons);
+
+shell.append(appBar, screen, tabbar);
+document.getElementById('app').replaceChildren(shell);
+
+const TITLES = { home: 'تعلّم البرمجة', welcome: 'أهلاً', lessons: 'الدروس', track: 'المسار', lesson: 'الدرس', editor: 'المحرر', more: 'المزيد', about: 'من نحن', support: 'ادعمنا', settings: 'الإعدادات' };
+const BACK = { track: 'lessons', lesson: 'back', about: 'more', support: 'more', settings: 'more' };
+
+let route = { k: 'home' };
+
+function parseHash() {
+    const raw = (location.hash || '').replace(/^#\/?/, '');
+    const [head, arg] = raw.split('/');
+    if (!head) return { k: progress.onboarded ? 'home' : 'welcome' };
+    switch (head) {
+        case 'welcome':
+            return { k: 'welcome' };
+        case 'lessons':
+            return { k: 'lessons' };
+        case 'track':
+            return { k: 'track', id: arg || '' };
+        case 'lesson':
+            return { k: 'lesson', id: arg || '' };
+        case 'editor':
+            return { k: 'editor' };
+        case 'more':
+            return { k: 'more' };
+        case 'about':
+            return { k: 'about' };
+        case 'support':
+            return { k: 'support' };
+        case 'settings':
+            return { k: 'settings' };
+        default:
+            return { k: 'home' };
+    }
+}
+
+function go(path, options = {}) {
+    const target = '#/' + String(path).replace(/^#?\/?/, '');
+    if (location.hash === target) {
+        render();
+        return;
+    }
+    if (options.replace) location.replace(target);
+    else location.hash = target;
+}
+
+function updateChrome() {
+    const immersive = route.k === 'welcome';
+    shell.classList.toggle('immersive', immersive);
+
+    let title = TITLES[route.k] || TITLES.home;
+    if (route.k === 'track') {
+        const track = findTrack(route.id);
+        if (track) title = track.title;
+    }
+    if (route.k === 'lesson') {
+        const meta = findLesson(route.id);
+        if (meta) title = meta.track.title;
+    }
+    barTitle.textContent = title;
+    barTheme.textContent = isDark() ? 'نهاري' : 'ليلي';
+
+    const backTarget = BACK[route.k];
+    barBack.hidden = !backTarget;
+    if (backTarget === 'back') backAction = () => history.back();
+    else if (backTarget) backAction = () => go(backTarget);
+
+    const active = route.k === 'lessons' || route.k === 'track' || route.k === 'lesson' ? 'lessons' : route.k === 'editor' ? 'editor' : route.k === 'home' ? 'home' : 'more';
+    tabButtons.forEach((button) => {
+        const on = button.dataset.tab === active;
+        button.classList.toggle('active', on);
+        button.setAttribute('aria-current', on ? 'page' : 'false');
+    });
 }
 
 function render() {
-    if (view.k === 'lesson') renderLesson(view.t, view.i);
-    else if (view.k === 'play') renderPlayground();
+    route = parseHash();
+    updateChrome();
+    screen.replaceChildren();
+    if (route.k === 'welcome') renderWelcome();
+    else if (route.k === 'lessons') renderLessons();
+    else if (route.k === 'track') renderTrack(route.id);
+    else if (route.k === 'lesson') renderLesson(route.id);
+    else if (route.k === 'editor') renderEditorScreen();
+    else if (route.k === 'more') renderMore();
+    else if (route.k === 'about') renderAbout();
+    else if (route.k === 'support') renderSupport();
+    else if (route.k === 'settings') renderSettings();
     else renderHome();
     window.scrollTo(0, 0);
 }
 
-function go(next) {
-    view = next;
-    render();
-}
-
 load();
 applyTheme();
+
+if (!progress.onboarded && !location.hash) {
+    location.replace('#/welcome');
+}
+
+window.addEventListener('hashchange', render);
 render();
 
 })();

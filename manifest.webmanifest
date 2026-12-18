@@ -23,5 +23,59 @@
       "type": "image/png",
       "purpose": "any"
     }
+  ],
+  "categories": [
+    "education",
+    "productivity"
+  ],
+  "shortcuts": [
+    {
+      "name": "كمّل الدروس",
+      "short_name": "الدروس",
+      "description": "افتح قايمة الدروس وكمل من حيث ما وقفت",
+      "url": "./#/lessons",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "المحرر الحر",
+      "short_name": "المحرر",
+      "description": "اكتب أي كود HTML أو بايثون أو جافا سكريبت",
+      "url": "./#/editor",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "مسار بايثون",
+      "short_name": "بايثون",
+      "description": "ادخل على مسار بايثون على طول",
+      "url": "./#/track/python",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "مسار المواقع",
+      "short_name": "مواقع",
+      "description": "ادخل على مسار HTML و CSS على طول",
+      "url": "./#/track/web",
+      "icons": [
+        {
+          "src": "icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
   ]
 }
